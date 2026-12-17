@@ -72,6 +72,39 @@ popd
 mkdir -p ${OUT_PREFIX}/bin
 # gets sourced on dyno boot
 cat > ${OUT_PREFIX}/bin/profile.atatus.sh <<'EOF'
+export ATATUS_PHP_NOTIFY_HOST="apm-rx.atatus.com"
+export ATATUS_PHP_NOTIFY_SSL="true"
+
+atatus_server_url=$(echo "${ATATUS_SERVER_URL:-}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+atatus_region=$(echo "${ATATUS_REGION:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+
+if [[ -n "$atatus_server_url" ]]; then
+    atatus_ssl="true"
+    case "$atatus_server_url" in
+        [Hh][Tt][Tt][Pp]://*) atatus_ssl="false"; atatus_server_url=${atatus_server_url#*://} ;;
+        [Hh][Tt][Tt][Pp][Ss]://*) atatus_server_url=${atatus_server_url#*://} ;;
+    esac
+    atatus_server_url=${atatus_server_url%/}
+    atatus_host_pattern='^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]+)?$'
+
+    if [[ $atatus_server_url =~ $atatus_host_pattern ]]; then
+        export ATATUS_PHP_NOTIFY_HOST="$atatus_server_url"
+        export ATATUS_PHP_NOTIFY_SSL="$atatus_ssl"
+        if [[ -n "$atatus_region" ]]; then
+            echo >&2 "WARNING: ATATUS_REGION cannot be used with ATATUS_SERVER_URL. Ignoring ATATUS_REGION."
+        fi
+    else
+        echo >&2 "WARNING: Invalid ATATUS_SERVER_URL. Using the default server URL."
+    fi
+elif [[ -n "$atatus_region" ]]; then
+    case "$atatus_region" in
+        in|eu) export ATATUS_PHP_NOTIFY_HOST="apm-rx-${atatus_region}.atatus.com" ;;
+        *) echo >&2 "WARNING: Invalid ATATUS_REGION. Using the default region." ;;
+    esac
+fi
+
+unset atatus_server_url atatus_region atatus_ssl atatus_host_pattern
+
 if [[ -n "$ATATUS_LICENSE_KEY" ]]; then
     if [[ -f "/app/.heroku/php/bin/atatus-php-collector" ]]; then
         export ATATUS_APP_NAME=${ATATUS_APP_NAME:-${HEROKU_APP_NAME:-"Heroku PHP App"}}
@@ -120,8 +153,8 @@ atatus.enabled = true
 atatus.license_key = ${ATATUS_LICENSE_KEY}
 atatus.app_name = ${ATATUS_APP_NAME}
 
-atatus.collector.notify_ssl = true
-atatus.collector.notify_host = "apm-rx.atatus.com"
+atatus.collector.notify_ssl = ${ATATUS_PHP_NOTIFY_SSL}
+atatus.collector.notify_host = "${ATATUS_PHP_NOTIFY_HOST}"
 atatus.collector.pidfile = /tmp/atatus-php-collector.pid
 
 atatus.collector.path = "/app/.heroku/php/bin/atatus-php-collector"
